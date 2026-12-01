@@ -156,15 +156,14 @@ shared by multiple tunnels, use the ID shown by `sshm tunnel list`.
 
 ## Release versioning
 
-Versions use `YYYY.MM.DD.N`, for example `2026.11.19.0`. Start with `.0`
-on each release date and increment the last number for each additional
-release on that date. Local builds and GitHub Releases embed the same version.
+Versions use `MAJOR.MINOR.PATCH`, for example `0.1.1`. Local builds and
+GitHub release binaries embed the version from `internal/cli/VERSION`.
 
 Update `internal/cli/VERSION` and commit it before tagging the release.
-For example, to tag and publish a commit that contains `2026.11.19.1`:
+To publish a commit with version `0.1.1`, create and push an annotated tag.
 
-    git tag v2026.11.19.1
-    git push origin v2026.11.19.1
+    git tag -a v0.1.1 -m "Release v0.1.1"
+    git push origin v0.1.1
 
 The release workflow checks the tag against `VERSION` before publishing.
 
