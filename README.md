@@ -1,9 +1,13 @@
 # sshm
 
-A personal TUI for managing SSH, written in Go with Bubble Tea.
-`~/.ssh/config` remains the source of truth for hosts; `sshm` invokes the
-`ssh`, `ssh-add`, `ssh-agent`, `ssh-keygen`, and `ssh-copy-id` binaries and
-**never stores passphrases**.
+Manage SSH hosts, keys, and tunnels from your terminal. Search by alias or tag,
+inspect the settings OpenSSH will use, and press **Enter** to connect.
+
+![sshm Hosts screen showing sample hosts, the selected connection, its loaded key, and tags](doc/img/app.png)
+
+Built with Go and Bubble Tea, `sshm` uses `~/.ssh/config` as the source of
+truth for hosts. It calls `ssh`, `ssh-add`, `ssh-agent`, `ssh-keygen`, and
+`ssh-copy-id` and **never stores passphrases**.
 
 ## Install
 
@@ -107,14 +111,39 @@ To install the release binary from a local checkout, run `sh install.sh`.
   installed binary. Retry the download; if it still fails, report the release
   issue rather than bypassing verification.
 
-## Screens (Tab or 1-4; mouse supported)
+## Using sshm
+
+Run `sshm` and select a row with the arrow keys or mouse. At 80 columns or
+wider, the selected item's details appear beside the list. Narrower terminals
+show a preview below the list when at least 16 rows are available.
 
 | Screen | Features |
 |---|---|
-| Hosts | Connect (auto-load key), inspect effective SSH settings (`i`), load/unload key, add/edit/delete hosts (preserves comments and config order, creates automatic backups), favorites ★, tags, recently used order, deploy and copy public keys, search (`#tag`) |
-| Keys | List keys in `~/.ssh`, agent status, weak-key and loose-permission warnings, create ed25519 keys, copy public keys, set agent key timeout (`ssh-add -t`) |
-| Tunnels | Save local/remote/SOCKS tunnels, start/stop (ControlMaster), view status |
-| Known | Audit `known_hosts`: weak keys, duplicate keys per host, revoked keys; delete entries (automatic backup) |
+| 1 Hosts | Connect with automatic key loading, inspect effective SSH settings, manage favorites and tags, and deploy or copy public keys. Host edits preserve comments and config order, with automatic backups. |
+| 2 Keys | Check agent status, fingerprints, and which hosts use each key. Review weak keys and file permissions, create Ed25519 keys, copy public keys, and set the agent key timeout. |
+| 3 Tunnels | Save, start, and stop local, remote, and SOCKS tunnels using ControlMaster. Check each route and its status. |
+| 4 Known | Review weak, conflicting, or revoked keys in `known_hosts`. Deleting an entry creates a backup. |
+
+On Hosts, **●** means all configured identity keys are loaded. **○** means
+at least one key is unloaded, missing, or still being checked. **·** means
+no identity file is configured. These indicators do not test host reachability.
+
+**★** marks a favorite and **⚠** flags a warning. On Tunnels, **●** means
+running and **○** means stopped.
+
+### Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| `1`–`4`, `Tab`, `Shift+Tab` | Select a screen, move forward, or move back |
+| `↑` `↓`, `k` `j`, `PgUp` `PgDn` | Move through a list or scroll Help and Inspect |
+| `/`, `Enter`, `Esc` | Search, apply, or clear a filter. Try `#prod` on Hosts |
+| `Enter`, `i` | Connect to a host or inspect its effective SSH configuration |
+| `Space` | Load or unload keys on Hosts and Keys, or start or stop a tunnel |
+| `f`, `t`, `s` | Toggle a favorite, edit tags, or change the sort order on Hosts |
+| `a`, `e`, `D` | Add, edit, or delete a host or tunnel. On Known, `D` deletes an entry |
+| `n`, `t` | Create a key or change the agent timeout on Keys |
+| `?`, `q` | Show all shortcuts or quit from the main screen |
 
 ## Commands
 
@@ -166,7 +195,3 @@ To publish a commit with version `0.1.1`, create and push an annotated tag.
     git push origin v0.1.1
 
 The release workflow checks the tag against `VERSION` before publishing.
-
-## Screenshot
-
-![sshm terminal interface](doc/img/app.png)

@@ -130,10 +130,10 @@ func (m Model) hostForm(h *sshconfig.Host) *form {
 	}
 	f := &form{title: title, fields: []field{
 		newField("Alias", "name entered after `ssh`", e.Alias),
-		newField("HostName", "alamat/IP server", e.HostName),
+		newField("HostName", "Server address or IP", e.HostName),
 		newField("User", "", e.User),
 		newField("Port", "empty = 22", e.Port),
-		newField("ProxyJump", "mis. bastion", e.ProxyJump),
+		newField("ProxyJump", "e.g. bastion", e.ProxyJump),
 		newField("IdentityFile", "comma-separated; ~ is allowed", strings.Join(e.IdentityFiles, ", ")),
 	}}
 	var edit *sshconfig.Host
@@ -143,6 +143,9 @@ func (m Model) hostForm(h *sshconfig.Host) *form {
 	}
 	f.submit = func(m Model, v []string) (Model, tea.Cmd, error) {
 		ne := sshconfig.Entry{Alias: v[0], HostName: v[1], User: v[2], Port: v[3], ProxyJump: v[4], IdentityFiles: splitList(v[5])}
+		if ne.Alias == "" {
+			return m, nil, errors.New("Alias is required")
+		}
 		if err := sshconfig.ValidateEntry(ne); err != nil {
 			return m, nil, err
 		}
@@ -161,10 +164,12 @@ func (m Model) hostForm(h *sshconfig.Host) *form {
 		}
 		m.reloadHosts()
 		m.focusHost(ne.Alias)
-		if edit == nil {
-			m.notice = "host added: " + ne.Alias
-		} else {
-			m.notice = "host saved: " + ne.Alias
+		if m.notice == "" {
+			if edit == nil {
+				m.notice = success("host added: " + ne.Alias)
+			} else {
+				m.notice = success("host saved: " + ne.Alias)
+			}
 		}
 		return m, m.refresh(), nil
 	}
@@ -176,10 +181,10 @@ func (m Model) tagForm(h sshconfig.Host) *form {
 		fields: []field{newField("Tag", "comma-separated, e.g. work, prod", strings.Join(m.st.Meta(h.Alias).Tags, ", "))},
 		submit: func(m Model, v []string) (Model, tea.Cmd, error) {
 			m.st.SetTags(h.Alias, splitList(v[0]))
+			m.notice = success("tags saved")
 			m.save()
 			m.rebuild()
 			m.focusHost(h.Alias)
-			m.notice = "tags saved"
 			return m, nil, nil
 		}}
 }
@@ -236,11 +241,11 @@ func (m Model) tunnelForm(t *tunnel.Spec) *form {
 		return strconv.Itoa(p)
 	}
 	f := &form{title: title, fields: []field{
-		newField("Nama", "", s.Name),
+		newField("Name", "", s.Name),
 		newField("Host", "alias from config", s.Host),
 		newField("Type", "L = local, R = remote, D = SOCKS", s.Kind),
-		newField("Bind", "opsional, mis. 127.0.0.1", s.Bind),
-		newField("Port listen", "", port(s.ListenPort)),
+		newField("Bind", "Optional, e.g. 127.0.0.1", s.Bind),
+		newField("Listen port", "", port(s.ListenPort)),
 		newField("Destination host", "not used for D", s.DestHost),
 		newField("Destination port", "not used for D", port(s.DestPort)),
 	}}
@@ -251,7 +256,7 @@ func (m Model) tunnelForm(t *tunnel.Spec) *form {
 		}
 		var err error
 		if ns.ListenPort, err = tunnel.ParsePort(v[4]); err != nil {
-			return m, nil, errors.New("port listen: " + err.Error())
+			return m, nil, errors.New("listen port: " + err.Error())
 		}
 		if ns.Kind != "D" {
 			if ns.DestPort, err = tunnel.ParsePort(v[6]); err != nil {
@@ -267,12 +272,12 @@ func (m Model) tunnelForm(t *tunnel.Spec) *form {
 			return m, nil, err
 		}
 		if !sshconfig.HasAlias(m.hosts, ns.Host) {
-			return m, nil, errors.New("host " + ns.Host + " does not exist di config")
+			return m, nil, errors.New("host " + ns.Host + " does not exist in config")
 		}
 		m.st.SaveTunnel(ns)
+		m.notice = success("tunnel saved (restart it if currently active)")
 		m.save()
 		m.rebuild()
-		m.notice = "tunnel saved (restart it if currently active)"
 		return m, nil, nil
 	}
 	return f
