@@ -42,22 +42,7 @@ func (m Model) inspectKey(key string) Model {
 		m.mode, m.inspect = mNormal, nil
 		return m
 	}
-	page := max(1, m.h-5)
-	last := max(0, len(m.inspectLines())-page)
-	offset := min(m.inspect.offset, last)
-	switch key {
-	case "up", "k":
-		offset--
-	case "down", "j":
-		offset++
-	case "pgup":
-		offset -= page
-	case "pgdown":
-		offset += page
-	default:
-		return m
-	}
-	m.inspect.offset = min(max(0, offset), last)
+	m.inspect.offset = scroll(key, m.inspect.offset, len(m.inspectLines()), m.pageSize())
 	return m
 }
 
@@ -68,15 +53,15 @@ func (m Model) inspectLines() []string {
 		return []string{"Reading effective SSH configuration…"}
 	}
 	if result.err != nil {
-		return strings.Split(ansi.Hardwrap(ansi.Strip(result.err.Error()), width, false), "\n")
+		return strings.Split(sRed.Render(ansi.Hardwrap(ansi.Strip(result.err.Error()), width, false)), "\n")
 	}
 	cfg := result.config
 	jump := cfg.ProxyJump
 	if jump == "" {
 		jump = "-"
 	}
-	lines := []string{"HostName    " + cfg.HostName, "User        " + cfg.User,
-		"Port        " + cfg.Port, "ProxyJump   " + jump, "", "IdentityFile"}
+	lines := []string{kv("HostName", ansi.Strip(cfg.HostName)), kv("User", ansi.Strip(cfg.User)),
+		kv("Port", ansi.Strip(cfg.Port)), kv("ProxyJump", ansi.Strip(jump)), "", sTitle.Render("IdentityFile")}
 	for _, file := range cfg.IdentityFiles {
 		path := "  " + file.Path
 		switch {
@@ -85,21 +70,16 @@ func (m Model) inspectLines() []string {
 		case file.CheckError != nil:
 			path = "  (unable to check) " + file.Path
 		}
-		lines = append(lines, path)
+		lines = append(lines, ansi.Strip(path))
 	}
-	return strings.Split(ansi.Hardwrap(ansi.Strip(strings.Join(lines, "\n")), width, false), "\n")
+	return strings.Split(ansi.Hardwrap(strings.Join(lines, "\n"), width, false), "\n")
 }
 
 func (m Model) inspectView() string {
-	width := max(1, m.w-4)
 	lines := m.inspectLines()
-	page := max(1, m.h-5)
-	offset := min(m.inspect.offset, max(0, len(lines)-page))
-	title := sTitle.Render(ansi.Truncate("Inspect "+ansi.Strip(m.inspect.alias), width, "…"))
-	foot := "Esc back"
-	if len(lines) > page {
-		foot = "Esc back · ↑↓ PgUp PgDn scroll"
+	width := min(64, m.w-4)
+	for _, line := range lines {
+		width = max(width, ansi.StringWidth(line))
 	}
-	return m.center(title + "\n" + strings.Join(lines[offset:min(offset+page, len(lines))], "\n") +
-		"\n" + sDim.Render(ansi.Truncate(foot, width, "…")))
+	return m.scrollDialog("Inspect "+ansi.Strip(m.inspect.alias), lines, m.inspect.offset, width)
 }

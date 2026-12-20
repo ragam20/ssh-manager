@@ -31,10 +31,10 @@ func unloadCmd(paths []string) tea.Cmd {
 	return func() tea.Msg {
 		for _, p := range paths {
 			if err := agent.Unload(p); err != nil {
-				return opMsg{"unload failed: " + err.Error()}
+				return opMsg{failure("unload failed: " + err.Error())}
 			}
 		}
-		return opMsg{"key unloaded"}
+		return opMsg{success("key unloaded")}
 	}
 }
 
@@ -42,9 +42,9 @@ func copyCmd(text string) tea.Cmd {
 	return func() tea.Msg {
 		how, err := clipboard.Copy(text)
 		if err != nil {
-			return opMsg{"copy failed: " + err.Error()}
+			return opMsg{failure("copy failed: " + err.Error())}
 		}
-		return opMsg{"public key disalin (" + how + ")"}
+		return opMsg{success("Public key copied (" + how + ")")}
 	}
 }
 
@@ -87,26 +87,26 @@ func (m Model) hostsKey(k string) (tea.Model, tea.Cmd) {
 	case "e":
 		return m.openForm(m.hostForm(&h)), nil
 	case "D":
-		return m.ask(fmt.Sprintf("Hapus host %q dari %s?\n(backup otomatis dibuat)", h.Alias, tilde(h.Source)),
+		return m.ask(fmt.Sprintf("Delete host %q from %s?\nA backup will be created automatically.", h.Alias, tilde(h.Source)),
 			func(m Model) (Model, tea.Cmd) {
 				if err := sshconfig.DeleteHost(h.Source, h.Line, h.Alias, m.p.BackupDir); err != nil {
-					m.notice = err.Error()
+					m.notice = failure(err.Error())
 					return m, nil
 				}
 				m.st.Forget(h.Alias)
 				m.save()
 				m.reloadHosts()
 				if m.notice == "" {
-					m.notice = "host deleted: " + h.Alias
+					m.notice = success("host deleted: " + h.Alias)
 				}
 				return m, m.refresh()
 			}), nil
 	case "f":
 		on := m.st.ToggleFavorite(h.Alias)
+		m.notice = success(map[bool]string{true: "★ added to favorites", false: "removed from favorites"}[on])
 		m.save()
 		m.rebuild()
 		m.focusHost(h.Alias)
-		m.notice = map[bool]string{true: "★ added to favorites", false: "removed from favorites"}[on]
 	case "t":
 		return m.openForm(m.tagForm(h)), nil
 	case "p":
@@ -115,7 +115,7 @@ func (m Model) hostsKey(k string) (tea.Model, tea.Cmd) {
 		key := m.hostKey(h)
 		pk, err := keys.PublicKey(key)
 		if key == "" || err != nil {
-			m.notice = "this host has no public key (.pub)"
+			m.notice = warning("this host has no public key (.pub)")
 			return m, nil
 		}
 		return m, copyCmd(pk)
@@ -125,7 +125,7 @@ func (m Model) hostsKey(k string) (tea.Model, tea.Cmd) {
 
 func (m Model) connect(h sshconfig.Host) (tea.Model, tea.Cmd) {
 	if err := agent.Ensure(); err != nil {
-		m.notice = err.Error()
+		m.notice = failure(err.Error())
 		return m, nil
 	}
 	if _, missing := m.keysByState(h.IdentityFiles); len(missing) > 0 {
@@ -139,7 +139,7 @@ func (m Model) connect(h sshconfig.Host) (tea.Model, tea.Cmd) {
 
 func (m Model) toggleHost(h sshconfig.Host) (tea.Model, tea.Cmd) {
 	if len(h.IdentityFiles) == 0 {
-		m.notice = "this host has no IdentityFile"
+		m.notice = warning("this host has no IdentityFile")
 		return m, nil
 	}
 	return m.toggleKeys(h.IdentityFiles)
@@ -147,7 +147,7 @@ func (m Model) toggleHost(h sshconfig.Host) (tea.Model, tea.Cmd) {
 
 func (m Model) toggleKeys(paths []string) (tea.Model, tea.Cmd) {
 	if err := agent.Ensure(); err != nil {
-		m.notice = err.Error()
+		m.notice = failure(err.Error())
 		return m, nil
 	}
 	loaded, missing := m.keysByState(paths)
@@ -155,7 +155,7 @@ func (m Model) toggleKeys(paths []string) (tea.Model, tea.Cmd) {
 	case len(missing) == 0 && len(loaded) > 0:
 		return m, unloadCmd(loaded)
 	case len(missing) == 0:
-		m.notice = "no keys available to load"
+		m.notice = warning("no keys available to load")
 		return m, nil
 	}
 	return m, m.loadCmd(missing, "load", "")
@@ -165,16 +165,16 @@ func (m Model) deploy(h sshconfig.Host) (tea.Model, tea.Cmd) {
 	key := m.hostKey(h)
 	switch {
 	case key == "":
-		m.notice = "this host has no IdentityFile"
+		m.notice = warning("this host has no IdentityFile")
 	case sshcmd.ConfigArgs() != nil:
-		m.notice = "deployment does not support SSHM_CONFIG (ssh-copy-id uses the default config)"
+		m.notice = warning("deployment does not support SSHM_CONFIG (ssh-copy-id uses the default config)")
 	default:
 		if _, err := os.Stat(key + ".pub"); err != nil {
-			m.notice = "file " + tilde(key) + ".pub does not exist"
+			m.notice = failure("file " + tilde(key) + ".pub does not exist")
 			return m, nil
 		}
 		if _, err := exec.LookPath("ssh-copy-id"); err != nil {
-			m.notice = "ssh-copy-id not found"
+			m.notice = failure("ssh-copy-id not found")
 			return m, nil
 		}
 		cmd := exec.Command("ssh-copy-id", "-i", key+".pub", h.Alias)
@@ -193,8 +193,8 @@ func (m Model) keysKey(k string) (tea.Model, tea.Cmd) {
 		return m.openForm(m.keygenForm()), nil
 	case "t":
 		v := m.st.NextLifetime()
+		m.notice = success("Agent key timeout: " + lifetimeLabel(v))
 		m.save()
-		m.notice = "batas waktu key di agent: " + lifetimeLabel(v)
 		return m, nil
 	}
 	i, ok := m.selIndex(scKeys)
@@ -208,7 +208,7 @@ func (m Model) keysKey(k string) (tea.Model, tea.Cmd) {
 	case "c":
 		pk, err := keys.PublicKey(path)
 		if err != nil {
-			m.notice = err.Error()
+			m.notice = failure(err.Error())
 			return m, nil
 		}
 		return m, copyCmd(pk)
@@ -218,9 +218,9 @@ func (m Model) keysKey(k string) (tea.Model, tea.Cmd) {
 
 func lifetimeLabel(sec int) string {
 	if sec <= 0 {
-		return "tanpa batas"
+		return "unlimited"
 	}
-	return fmt.Sprintf("%d jam", sec/3600)
+	return fmt.Sprintf("%dh", sec/3600)
 }
 
 // ---------- Tunnels ----------
@@ -238,34 +238,34 @@ func (m Model) tunnelsKey(k string) (tea.Model, tea.Cmd) {
 	case "e":
 		return m.openForm(m.tunnelForm(&t)), nil
 	case "D":
-		return m.ask(fmt.Sprintf("Hapus tunnel %q (%s)?", t.Name, t.Describe()), func(m Model) (Model, tea.Cmd) {
+		return m.ask(fmt.Sprintf("Delete tunnel %q (%s)?", t.Name, t.Describe()), func(m Model) (Model, tea.Cmd) {
 			if tunnel.Running(t) {
 				if err := tunnel.Stop(t); err != nil {
-					m.notice = "stop failed: " + err.Error()
+					m.notice = failure("stop failed: " + err.Error())
 					return m, m.refresh()
 				}
 			}
 			m.st.DeleteTunnel(t.ID)
+			m.notice = success("tunnel deleted")
 			m.save()
 			m.rebuild()
-			m.notice = "tunnel deleted"
 			return m, m.refresh()
 		}), nil
 	case " ":
 		if err := t.Validate(); err != nil {
-			m.notice = err.Error()
+			m.notice = failure(err.Error())
 			return m, nil
 		}
 		if tunnel.Running(t) {
 			return m, func() tea.Msg {
 				if err := tunnel.Stop(t); err != nil {
-					return opMsg{"stop failed: " + err.Error()}
+					return opMsg{failure("stop failed: " + err.Error())}
 				}
-				return opMsg{"tunnel dihentikan"}
+				return opMsg{success("Tunnel stopped")}
 			}
 		}
 		if err := agent.Ensure(); err != nil {
-			m.notice = err.Error()
+			m.notice = failure(err.Error())
 			return m, nil
 		}
 		return m, tea.ExecProcess(tunnel.StartCmd(t), func(err error) tea.Msg {
@@ -283,12 +283,12 @@ func (m Model) knownKey(k string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	e := m.known[i]
-	return m.ask(fmt.Sprintf("Hapus entri known_hosts baris %d?\n%s %s", e.Line, e.Label(), e.Type), func(m Model) (Model, tea.Cmd) {
+	return m.ask(fmt.Sprintf("Delete known_hosts entry on line %d?\n%s %s", e.Line, e.Label(), e.Type), func(m Model) (Model, tea.Cmd) {
 		if err := knownhosts.Delete(m.p.KnownHosts, e.Line, e.Raw, m.p.BackupDir); err != nil {
-			m.notice = err.Error()
+			m.notice = failure(err.Error())
 			return m, m.loadKnown()
 		}
-		m.notice = "entry deleted"
+		m.notice = success("entry deleted")
 		return m, m.loadKnown()
 	}), nil
 }
