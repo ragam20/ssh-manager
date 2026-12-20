@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"unicode"
+
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -13,12 +15,17 @@ func (m Model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Quit
 	}
+	if m.tooSmall() && k != "esc" && !(k == "q" && m.mode == mNormal) {
+		return m, nil
+	}
 	switch m.mode {
 	case mInspect:
 		return m.inspectKey(k), nil
 	case mHelp:
 		if k == "esc" || k == "?" || k == "q" {
 			m.mode = mNormal
+		} else {
+			m.helpOffset = scroll(k, m.helpOffset, len(m.helpLines()), m.pageSize())
 		}
 		return m, nil
 	case mForm:
@@ -42,7 +49,11 @@ func (m Model) onKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		default:
 			if msg.Type == tea.KeyRunes || msg.Type == tea.KeySpace {
-				m.query += string(msg.Runes)
+				for _, r := range msg.Runes {
+					if !unicode.IsControl(r) {
+						m.query += string(r)
+					}
+				}
 			}
 		}
 		m.lists[m.sc].cursor = 0
@@ -75,7 +86,7 @@ func (m Model) normalKey(k string) (tea.Model, tea.Cmd) {
 	case "q":
 		return m, tea.Quit
 	case "?":
-		m.mode = mHelp
+		m.mode, m.helpOffset = mHelp, 0
 	case "tab":
 		return m.switchScreen((m.sc + 1) % nScreens)
 	case "shift+tab":
@@ -87,9 +98,9 @@ func (m Model) normalKey(k string) (tea.Model, tea.Cmd) {
 	case "down", "j":
 		return m.move(1), nil
 	case "pgup":
-		return m.move(-m.listRows()), nil
+		return m.move(-m.layout().rows), nil
 	case "pgdown":
-		return m.move(m.listRows()), nil
+		return m.move(m.layout().rows), nil
 	case "g", "home":
 		return m.move(-1 << 20), nil
 	case "G", "end":
@@ -100,7 +111,7 @@ func (m Model) normalKey(k string) (tea.Model, tea.Cmd) {
 		m.query = ""
 		m.rebuild()
 	case "r":
-		m.notice = "disegarkan"
+		m.notice = "Refresh requested"
 		return m, tea.Batch(m.refresh(), m.loadKnown())
 	default:
 		switch m.sc {
@@ -118,7 +129,7 @@ func (m Model) normalKey(k string) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) onMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
-	if m.mode != mNormal {
+	if m.mode != mNormal || m.tooSmall() {
 		return m, nil
 	}
 	switch {
@@ -133,9 +144,9 @@ func (m Model) onMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		lw, _ := m.paneWidths()
-		row := msg.Y - 2 // header + garis atas kotak
-		if msg.X < lw && row >= 0 && row < m.listRows() {
+		l := m.layout()
+		row := msg.Y - 2 - l.inset
+		if msg.X > 0 && msg.X < l.left-1 && row >= 0 && row < l.rows {
 			pos := m.lists[m.sc].offset + row
 			if pos < len(m.vis[m.sc]) {
 				m.lists[m.sc].cursor = pos

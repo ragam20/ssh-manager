@@ -85,13 +85,14 @@ type Model struct {
 	lists [nScreens]listState
 	vis   [nScreens][]int
 
-	query     string
-	sortAlpha bool
-	form      *form
-	confirm   *confirmState
-	inspect   *inspectState
-	notice    string
-	final     []string
+	query      string
+	sortAlpha  bool
+	helpOffset int
+	form       *form
+	confirm    *confirmState
+	inspect    *inspectState
+	notice     string
+	final      []string
 }
 
 // ---------- pesan ----------
@@ -136,7 +137,7 @@ func Run(p paths.Paths) ([]string, error) {
 	st, serr := store.Load(p.State)
 	m := New(p, hosts, st)
 	if serr != nil {
-		m.notice = "state.json is corrupted; using defaults: " + serr.Error()
+		m.notice = warning("state.json is corrupted; using defaults: " + serr.Error())
 	}
 	final, err := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion()).Run()
 	if err != nil {
@@ -216,13 +217,6 @@ func (m *Model) rebuild() {
 	}
 }
 
-func (m Model) listRows() int {
-	if r := m.h - 5; r > 1 {
-		return r
-	}
-	return 1
-}
-
 func (m *Model) clampList(s screen) {
 	l := &m.lists[s]
 	n := len(m.vis[s])
@@ -232,14 +226,13 @@ func (m *Model) clampList(s screen) {
 	if l.cursor < 0 {
 		l.cursor = 0
 	}
-	if rows := m.listRows(); l.cursor < l.offset {
+	rows := m.layout().rows
+	if l.cursor < l.offset {
 		l.offset = l.cursor
 	} else if l.cursor >= l.offset+rows {
 		l.offset = l.cursor - rows + 1
 	}
-	if l.offset < 0 {
-		l.offset = 0
-	}
+	l.offset = max(0, min(l.offset, n-rows))
 }
 
 // selIndex returns the selected data index (not its position) on screen s.
@@ -271,7 +264,7 @@ func (m *Model) focusHost(alias string) {
 func (m *Model) reloadHosts() {
 	hs, err := sshconfig.ParseConfig(m.p.Config)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		m.notice = "failed to read config: " + err.Error()
+		m.notice = failure("failed to read config: " + err.Error())
 		return
 	}
 	m.hosts = hs
@@ -280,7 +273,7 @@ func (m *Model) reloadHosts() {
 
 func (m *Model) save() {
 	if err := m.st.Save(m.p.State); err != nil {
-		m.notice = "failed to save state: " + err.Error()
+		m.notice = failure("failed to save state: " + err.Error())
 	}
 }
 
@@ -395,7 +388,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case knownMsg:
 		m.known, m.knownW = msg.entries, msg.warn
 		if msg.err != nil {
-			m.notice = "known_hosts: " + msg.err.Error()
+			m.notice = failure("known_hosts: " + msg.err.Error())
 		}
 		m.rebuild()
 	case opMsg:
@@ -417,7 +410,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m Model) onExecDone(msg execDoneMsg) (tea.Model, tea.Cmd) {
 	fail := func(prefix string) (tea.Model, tea.Cmd) {
-		m.notice = prefix + " failed: " + msg.err.Error()
+		m.notice = failure(prefix + " failed: " + msg.err.Error())
 		return m, m.refresh()
 	}
 	switch msg.kind {
@@ -431,22 +424,22 @@ func (m Model) onExecDone(msg execDoneMsg) (tea.Model, tea.Cmd) {
 			m.save()
 			return m, tea.Quit
 		}
-		m.notice = "key loaded"
+		m.notice = success("key loaded")
 	case "keygen":
 		if msg.err != nil {
 			return fail("ssh-keygen")
 		}
-		m.notice = "key created: " + tilde(msg.extra)
+		m.notice = success("key created: " + tilde(msg.extra))
 	case "deploy":
 		if msg.err != nil {
 			return fail("ssh-copy-id")
 		}
-		m.notice = "public key installed at " + msg.extra
+		m.notice = success("public key installed at " + msg.extra)
 	case "tunnel":
 		if msg.err != nil {
 			return fail("tunnel")
 		}
-		m.notice = "tunnel is running"
+		m.notice = success("tunnel is running")
 	}
 	return m, m.refresh()
 }
